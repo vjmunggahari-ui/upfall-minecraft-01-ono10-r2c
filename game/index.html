@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UPFALL — a gravity-flipped voxel sandbox</title>
+<style>
+  :root {
+    --indigo: #1b1440;
+    --violet: #6b4fa1;
+    --amber: #ffb347;
+    --moon: #ffc46b;
+    --teal: #2ec4b6;
+    --ink: #f4ecff;
+    --dim: #b7a8d8;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #120e2a; }
+  body {
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color: var(--ink);
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  #app { position: fixed; inset: 0; }
+  #app canvas { display: block; width: 100%; height: 100%; }
+
+  /* ---------- HUD ---------- */
+  #hud { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity .35s ease; }
+  #hud.on { opacity: 1; }
+  #dusk {
+    position: absolute; top: 18px; left: 50%; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 10px;
+    padding: 7px 14px 8px; border-radius: 999px;
+    background: linear-gradient(180deg, rgba(27,20,64,.72), rgba(27,20,64,.5));
+    border: 1px solid rgba(255,196,107,.28);
+    box-shadow: 0 6px 22px rgba(0,0,0,.35);
+    backdrop-filter: blur(6px);
+  }
+  #dusklabel { font-size: 10px; letter-spacing: .24em; color: var(--moon); opacity: .9; }
+  #duskbar {
+    width: 240px; height: 8px; border-radius: 99px; overflow: hidden;
+    background: rgba(255,255,255,.12);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.06);
+  }
+  #duskfill {
+    display: block; height: 100%; width: 100%;
+    background: linear-gradient(90deg, #ff9a3c, #ffc46b 55%, #ffe2a8);
+    box-shadow: 0 0 12px rgba(255,196,107,.6);
+    transform-origin: left center;
+  }
+  #dusktime { font-variant-numeric: tabular-nums; font-size: 12px; color: var(--dim); min-width: 40px; text-align: right; }
+
+  #shards {
+    position: absolute; top: 20px; left: 22px;
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px 12px; border-radius: 12px;
+    background: rgba(27,20,64,.55);
+    border: 1px solid rgba(255,179,71,.18);
+    backdrop-filter: blur(6px);
+    font-size: 12px; color: var(--dim); letter-spacing: .06em;
+  }
+  .shard {
+    width: 12px; height: 12px; transform: rotate(45deg);
+    border-radius: 2px;
+    background: rgba(255,255,255,.12);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.16);
+    transition: background .3s ease, box-shadow .3s ease;
+  }
+  .shard.have { background: linear-gradient(135deg, #ffe2a8, #ffb347); box-shadow: 0 0 10px rgba(255,179,71,.9); }
+  #shardcount { color: var(--ink); font-weight: 600; }
+  #shardlabel { font-size: 10px; letter-spacing: .2em; opacity: .8; margin-right: 2px; }
+
+  #hint {
+    position: absolute; left: 22px; bottom: 96px;
+    font-size: 13px; color: #e8dcff; letter-spacing: .02em;
+    padding: 8px 12px; border-radius: 9px;
+    background: rgba(20,14,44,.6);
+    border-left: 2px solid var(--amber);
+    opacity: 0; transform: translateY(6px);
+    transition: opacity .25s ease, transform .25s ease;
+    max-width: 44ch;
+  }
+  #hint.on { opacity: 1; transform: none; }
+
+  #mutechip {
+    position: absolute; top: 22px; right: 22px; font-size: 10px; letter-spacing: .22em;
+    color: rgba(244,236,255,.5);
+  }
+
+  #crosshair {
+    position: absolute; left: 50%; top: 50%; width: 5px; height: 5px;
+    margin: -2.5px 0 0 -2.5px; border-radius: 50%;
+    background: rgba(255,248,235,.92);
+    box-shadow: 0 0 0 1px rgba(20,14,44,.55), 0 0 8px rgba(255,196,107,.55);
+  }
+
+  #hotbar { position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); text-align: center; }
+  #hotname { font-size: 11px; letter-spacing: .22em; text-transform: uppercase; color: var(--moon); margin-bottom: 8px; height: 15px; line-height: 15px; text-shadow: 0 1px 6px rgba(0,0,0,.8); }
+  #slots { display: flex; gap: 6px; justify-content: center; }
+  .slot {
+    width: 46px; height: 46px; border-radius: 10px; position: relative;
+    background: rgba(20,14,44,.62);
+    border: 1px solid rgba(255,255,255,.12);
+    display: flex; align-items: center; justify-content: center;
+    transition: transform .12s ease, border-color .12s ease, box-shadow .12s ease;
+  }
+  .slot .swatch { width: 24px; height: 24px; border-radius: 4px; box-shadow: inset 0 0 0 1px rgba(0,0,0,.28); }
+  .slot .num { position: absolute; top: 3px; left: 5px; font-size: 9px; color: rgba(255,255,255,.5); }
+  .slot.sel { border-color: var(--amber); transform: translateY(-3px); box-shadow: 0 0 16px rgba(255,179,71,.35); }
+  .slot.sel .num { color: var(--moon); }
+
+  /* ---------- screens ---------- */
+  .screen {
+    position: fixed; inset: 0; display: none;
+    align-items: center; justify-content: center;
+    padding: 24px; z-index: 10;
+  }
+  .screen.show { display: flex; }
+  .screen.bg .panel { background: rgba(16,11,36,.82); }
+  .panel {
+    width: min(760px, 100%);
+    padding: 34px 40px 30px; border-radius: 20px;
+    background: linear-gradient(180deg, rgba(27,20,64,.62), rgba(18,13,42,.72));
+    border: 1px solid rgba(255,196,107,.2);
+    box-shadow: 0 30px 90px rgba(0,0,0,.5);
+    backdrop-filter: blur(10px);
+    text-align: center;
+  }
+  .kicker { font-size: 11px; letter-spacing: .34em; text-transform: uppercase; color: var(--moon); opacity: .85; }
+  h1 {
+    margin: 6px 0 4px; font-size: clamp(58px, 11vw, 104px); line-height: .95;
+    letter-spacing: .06em; font-weight: 800;
+    background: linear-gradient(180deg, #fff3d6 8%, #ffc46b 55%, #e08a35 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    filter: drop-shadow(0 8px 30px rgba(255,179,71,.22));
+  }
+  .lede { margin: 6px auto 18px; max-width: 52ch; color: var(--dim); font-size: 14.5px; line-height: 1.55; }
+  .cta { font-size: 13px; letter-spacing: .18em; text-transform: uppercase; color: var(--ink); }
+  .cta b { color: var(--moon); }
+  .keys { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 9px 18px; margin: 22px 0 4px; text-align: left; }
+  .keys div { font-size: 12.5px; color: var(--dim); }
+  .keys kbd {
+    display: inline-block; min-width: 20px; padding: 1px 6px; margin-right: 7px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px;
+    color: #ffe6bd; background: rgba(255,179,71,.12);
+    border: 1px solid rgba(255,179,71,.28); border-radius: 5px;
+  }
+  .buttons { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 20px; }
+  button {
+    pointer-events: auto; cursor: pointer;
+    font: inherit; font-size: 13px; letter-spacing: .06em;
+    color: var(--ink); padding: 10px 20px; border-radius: 10px;
+    background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.16);
+    transition: background .15s ease, border-color .15s ease, transform .1s ease;
+  }
+  button:hover { background: rgba(255,196,107,.14); border-color: rgba(255,196,107,.5); }
+  button:active { transform: translateY(1px); }
+  button.primary { background: linear-gradient(180deg, rgba(255,196,107,.9), rgba(224,138,53,.9)); color: #241531; border-color: rgba(255,222,170,.8); font-weight: 700; }
+  button.primary:hover { filter: brightness(1.07); }
+  h2.big {
+    margin: 8px 0 6px; font-size: clamp(30px, 5vw, 46px); letter-spacing: .06em; font-weight: 800;
+    background: linear-gradient(180deg, #fff3d6, #ffbe5c);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  h2.big.cold { background: linear-gradient(180deg, #cfd6ff, #7d84c6); -webkit-background-clip: text; background-clip: text; }
+  .stats { display: flex; gap: 26px; justify-content: center; margin: 18px 0 6px; flex-wrap: wrap; }
+  .stat { min-width: 110px; }
+  .stat b { display: block; font-size: 26px; color: var(--moon); font-variant-numeric: tabular-nums; }
+  .stat span { font-size: 10.5px; letter-spacing: .22em; text-transform: uppercase; color: var(--dim); }
+  .sub { font-size: 12px; color: var(--dim); margin-top: 6px; }
+  .hidden { display: none !important; }
+  .fadein { animation: fade .4s ease both; }
+  @keyframes fade { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<div id="hud">
+  <div id="dusk">
+    <div id="dusklabel">DUSK</div>
+    <div id="duskbar"><i id="duskfill"></i></div>
+    <div id="dusktime">5:00</div>
+  </div>
+  <div id="shards">
+    <span id="shardlabel">SHARDS</span>
+    <i class="shard" data-i="0"></i><i class="shard" data-i="1"></i><i class="shard" data-i="2"></i>
+    <span id="shardcount">0 / 3</span>
+  </div>
+  <div id="mutechip">M · MUTE</div>
+  <div id="hint"></div>
+  <div id="crosshair"></div>
+  <div id="hotbar">
+    <div id="hotname"></div>
+    <div id="slots"></div>
+  </div>
+</div>
+
+<div id="title" class="screen show">
+  <div class="panel fadein">
+    <div class="kicker">a gravity-flipped voxel sandbox</div>
+    <h1>UPFALL</h1>
+    <p class="lede">Mine the dusk ground-world. Climb to the Still Line. Fall up onto the Undertop, where trees grow
+      down and water falls into the sky. Gather three Sky Shards and light the Beacon before the light dies.</p>
+    <div class="cta">Press <b>Enter</b> to play</div>
+    <div class="keys">
+      <div><kbd>WASD</kbd>move</div>
+      <div><kbd>Mouse</kbd>look</div>
+      <div><kbd>Space</kbd>jump</div>
+      <div><kbd>Shift</kbd>sprint</div>
+      <div><kbd>LMB</kbd>mine</div>
+      <div><kbd>RMB</kbd>place</div>
+      <div><kbd>1-6</kbd>choose block</div>
+      <div><kbd>F</kbd>flip assist</div>
+      <div><kbd>E</kbd>light the Beacon</div>
+      <div><kbd>C</kbd>crosshair hint</div>
+      <div><kbd>M</kbd>mute</div>
+      <div><kbd>R</kbd>restart</div>
+      <div><kbd>Esc</kbd>pause</div>
+    </div>
+  </div>
+</div>
+
+<div id="pause" class="screen bg">
+  <div class="panel">
+    <div class="kicker">paused</div>
+    <h2 class="big">THE DUSK WAITS</h2>
+    <div class="buttons">
+      <button class="primary" id="resume">Resume</button>
+      <button id="restart">Restart</button>
+      <button id="howto">How to play</button>
+    </div>
+    <div class="keys hidden" id="howtobox">
+      <div><kbd>WASD</kbd>walk the ground, or the ceilings above</div>
+      <div><kbd>Mouse</kbd>look around</div>
+      <div><kbd>Space</kbd>jump away from whatever holds you</div>
+      <div><kbd>Shift</kbd>sprint</div>
+      <div><kbd>LMB</kbd>mine the block under the dot</div>
+      <div><kbd>RMB</kbd>place the chosen block</div>
+      <div><kbd>1-6</kbd>choose block</div>
+      <div><kbd>F</kbd>flip gravity near the Still Line</div>
+      <div><kbd>E</kbd>place shards in the Beacon</div>
+      <div><kbd>M</kbd>mute · <kbd>R</kbd>restart</div>
+    </div>
+    <p class="sub">Three shards: the deep mine, the Down-Tree hollow, the Skyheart. Then the Beacon at the centre of the ground-world.</p>
+  </div>
+</div>
+
+<div id="win" class="screen bg">
+  <div class="panel">
+    <div class="kicker">the dusk breaks</div>
+    <h2 class="big">THE BEACON BURNS AGAIN</h2>
+    <div class="stats">
+      <div class="stat"><b id="win-time">0:00</b><span>Dusk left</span></div>
+      <div class="stat"><b id="win-mined">0</b><span>Blocks mined</span></div>
+      <div class="stat"><b id="win-shards">3 / 3</b><span>Sky shards</span></div>
+    </div>
+    <p class="sub">Press R to build it all again.</p>
+    <div class="buttons"><button class="primary" id="win-again">Play again</button></div>
+  </div>
+</div>
+
+<div id="lose" class="screen bg">
+  <div class="panel">
+    <div class="kicker" id="lose-kicker">the dusk wins</div>
+    <h2 class="big cold" id="lose-title">THE LIGHT DIED</h2>
+    <p class="sub" id="lose-sub">Press R to try again.</p>
+    <div class="buttons"><button class="primary" id="lose-again">Try again</button></div>
+  </div>
+</div>
+
+<script src="vendor/three.min.js"></script>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
